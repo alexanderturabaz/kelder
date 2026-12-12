@@ -1,0 +1,63 @@
+name: Build Kelder
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (universeel, Apple Silicon en Intel)
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --parallel 4 --target Kelder_VST3 Kelder_AU Kelder_Standalone kelder_render_test
+
+      - name: Test synth-engine
+        run: mkdir test-out && ./build/kelder_render_test test-out
+
+      - name: Controleer architecturen
+        run: lipo -info build/Kelder_artefacts/Release/VST3/Kelder.vst3/Contents/MacOS/Kelder
+
+      - name: Verpakken
+        run: |
+          mkdir Kelder-Mac
+          cp -R build/Kelder_artefacts/Release/VST3/Kelder.vst3 Kelder-Mac/
+          cp -R build/Kelder_artefacts/Release/AU/Kelder.component Kelder-Mac/
+          cp -R build/Kelder_artefacts/Release/Standalone/Kelder.app Kelder-Mac/
+          cp Installer/Installeer_op_Mac.command Kelder-Mac/
+          chmod +x Kelder-Mac/Installeer_op_Mac.command
+          codesign --force --deep -s - Kelder-Mac/Kelder.vst3 Kelder-Mac/Kelder.component Kelder-Mac/Kelder.app
+          # ditto bewaart de Mac-bestandsrechten; zonder deze stap raakt de plugin onbruikbaar
+          ditto -c -k --keepParent Kelder-Mac Kelder-Mac.zip
+
+      - name: AU-validatie (informatief)
+        continue-on-error: true
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R Kelder-Mac/Kelder.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -v aumu Kld1 Kldr
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kelder-Mac
+          path: Kelder-Mac.zip
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -B build
+      - name: Build
+        run: cmake --build build --config Release --parallel 4 --target Kelder_VST3 Kelder_Standalone
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kelder-Windows
+          path: |
+            build/Kelder_artefacts/Release/VST3
+            build/Kelder_artefacts/Release/Standalone
